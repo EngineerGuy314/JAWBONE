@@ -76,11 +76,26 @@ const uint32_t freqs[14] =   							//A:LF,B:MF,C:160,D:80,E:60,F:40,G:30,H:20,I
 
 int main()
 {
+   stdio_init_all();
 	
 	StampPrintf("\n");DoLogPrint(); srand((unsigned int)time(NULL));// needed asap to wake up the USB stdio port (because StampPrintf includes stdio_init_all();). why though?
 	for (int i=0;i < 5;i++) {printf("*");sleep_ms(100);}			
  
 	read_NVRAM();				//reads values of _callsign,  _verbosity etc from NVRAM. MUST READ THESE *BEFORE* InitPicoPins
+
+	if (atoi(_Optional_Debug)&(1<<3))  //for debugging on GPIO12           
+		{
+			// Initialize UART0 at 9600 baud
+			uart_init(uart0, 9600);
+			// Configure GPIO12 as UART0 TX
+			gpio_set_function(12, GPIO_FUNC_UART);
+			// 8 data bits, no parity, 1 stop bit
+			uart_set_format(uart0, 8, 1, UART_PARITY_NONE);
+			uart_puts(uart0, "SERIAL out on GPIO12 is enabled\r\n");
+			sleep_ms(100);
+			//if (atoi(_Optional_Debug)&(1<<3))  uart_puts(uart0, "    \r\n");  //GPio12 debugging output
+		}
+
 	gpio_init(LED_PIN);	gpio_set_dir(LED_PIN, GPIO_OUT); //initialize LED output
 	for (int i=0;i < 40;i++)     //do some blinky on startup, allows time for power supply to stabilize before GPS unit enabled, give user chance to interrupt boot
 		{gpio_put(LED_PIN, 1); printf(" %d",(60-i));		
@@ -113,7 +128,11 @@ int main()
 		user_interface();   
 		}
 		
+	if (atoi(_Optional_Debug)&(1<<3))  uart_puts(uart0, "about to change clock to 18Mhz \r\n");sleep_ms(100);  //GPio12 debugging 
+	
 	set_sys_clock_khz( Main_System_Clock_Speed* 1000, true);
+	
+	if (atoi(_Optional_Debug)&(1<<3)) uart_init(uart0, 9600);  //re-ecxecute baud rate setting
 	
 	InitPicoPins();			// Sets GPIO pins roles and directions and also ADC for voltage and temperature measurements (NVRAM must be read BEFORE this, otherwise dont know how to map IO)
 	I2C_init();
@@ -128,6 +147,8 @@ int main()
 			case '4':XMIT_FREQUENCY+=80;break;
 			 
 		}	
+	
+	if (atoi(_Optional_Debug)&(1<<3))  uart_puts(uart0, "about to beacon init\r\n");  //GPio12 debugging output
    
 	 WSPRbeaconContext *pWB = WSPRbeaconInit(
         _callsign,/** the Callsign. */
@@ -158,6 +179,8 @@ int main()
 	LED_sequence_start_time = get_absolute_time();
 	if (_Datalog_mode[0]=='1') datalog_loop();
 	
+	if (atoi(_Optional_Debug)&(1<<3))  uart_puts(uart0, "LOOPing...\r\n");  //GPio12 debugging output
+
     for(;;)   //loop every ~ half second
     {		
 		onewire_read();
@@ -215,6 +238,7 @@ int main()
 		
 				handle_LED(pWB->_txSched.led_mode); 
 				sleep_ms(50); 
+		if (atoi(_Optional_Debug)&(1<<3))  uart_puts(uart0, ".");  //GPio12 debugging output
 		DoLogPrint(); 	
 	}
 }
@@ -446,7 +470,7 @@ printf(CURSOR_HOME);
 printf(BRIGHT);
 printf("\n\n\n\n\n\n\n\n\n\n\n\n");
 printf("================================================================================\n\n");printf(UNDERLINE_ON);
-printf("JAWBONE (Just Another Wspr Beacon Of Noisy Electronics) by KC3LBR,  version: %s %s\n\n",__DATE__ ,__TIME__);printf(UNDERLINE_OFF);printf(NORMAL); 
+printf("JAWBONE (Just Another Wspr Beacon Of Noisy Electronics) by EngineerGuy314,  version: %s %s\n\n",__DATE__ ,__TIME__);printf(UNDERLINE_OFF);printf(NORMAL); 
 printf("Instructions and source: https://github.com/EngineerGuy314/JAWBONE\n");
 printf("Consult https://traquito.github.io/channelmap/ to find and reserve an open channel \n\n");printf(BRIGHT);printf(UNDERLINE_ON);
 printf("BAND ENUMERATION:\n");printf(UNDERLINE_OFF);
@@ -519,7 +543,7 @@ show_values();          /* shows current VALUES  AND list of Valid Commands */
     for(;;)
 	{	
 																 printf(UNDERLINE_ON);printf(BRIGHT);
-		printf("\nEnter the command (X,C,S,U,B,V,P,T,B,F,O):");printf(UNDERLINE_OFF);printf(NORMAL);	
+		printf("\nEnter the command (X,C,S,U,B,V,P,T,A,F,O):");printf(UNDERLINE_OFF);printf(NORMAL);	
 		c=getchar_timeout_us(60000000);		   //just in case user setup menu was enterred during flight, this will reboot after 60 secs
 		printf("%c\n", c);
 		if (c==PICO_ERROR_TIMEOUT) {printf(CLEAR_SCREEN);printf("\n\n TIMEOUT WAITING FOR INPUT, REBOOTING FOR YOUR OWN GOOD!\n");sleep_ms(100);watchdog_enable(100, 1);for(;;)	{}}
@@ -541,7 +565,7 @@ show_values();          /* shows current VALUES  AND list of Valid Commands */
 //			case 'P':get_user_input("custom Pcb mode (0,1): ", _custom_PCB, sizeof(_custom_PCB)); write_NVRAM(); break;
 			//case 'H':get_user_input("band Hop mode (0,1): ", _band_hop, sizeof(_band_hop)); write_NVRAM(); break;
 			case 'T':show_TELEN_msg();get_user_input("Telemetry (GET) config: ", _DEXT_config, sizeof(_DEXT_config)-1); convertToUpperCase(_DEXT_config); write_NVRAM(); break;
-			//case 'B':get_user_input("Battery mode (0,1): ", _battery_mode, sizeof(_battery_mode)); write_NVRAM(); break;
+			case 'A':get_user_input("bAttery mode (0,1): ", _battery_mode, sizeof(_battery_mode)); write_NVRAM(); break;
 			/*case 'D':get_user_input("Data-log mode (0,1,Wipe,Dump): ", _Datalog_mode, sizeof(_Datalog_mode));
 						convertToUpperCase(_Datalog_mode);
 						if ((_Datalog_mode[0]=='D') || (_Datalog_mode[0]=='W') ) 
@@ -679,7 +703,7 @@ void check_data_validity_and_set_defaults(void)
 
 //certain modes have been hidden. following lines make sure they are not accidentally enabled from data corruption
 strcpy(_Klock_speed,"18");
-_battery_mode[0]='0';
+//_battery_mode[0]='0';
 _Datalog_mode[0]='0';
 _band_hop[0]='0'; 
 _suffix[0]='-';  //removed type-3 (zachtek mode) Dec 202
@@ -738,11 +762,11 @@ printf("Band:%s (%d Hz)\n\t",_band,freqs[band_as_int]);
 printf("Verbosity:%s\n\t",_verbosity);
 printf("Optional debug:%s\n\t",_Optional_Debug);
 //printf("custom Pcb IO mappings:%s\n\t",_custom_PCB);
-printf("Telemetry config:%s   (please set to '---' if unused)\n",_DEXT_config);
+printf("Telemetry config:%s   (please set to '---' if unused)\n\t",_DEXT_config);
 //printf("Klock speed (temp) :%sMhz  \n",_Klock_speed);
-/*printf("Datalog mode:%s\n\t",_Datalog_mode);
-printf("Battery (low power) mode:%s\n\t",_battery_mode);
-printf("secret band Hopping mode:%s\n\n",_band_hop);*/
+//printf("Datalog mode:%s\n\t",_Datalog_mode);
+printf("bAttery (low power) mode:%s\n\t",_battery_mode);
+/*printf("secret band Hopping mode:%s\n\n",_band_hop);*/
 
 							printf(UNDERLINE_ON);printf(BRIGHT);
 printf("VALID commands: ");printf(UNDERLINE_OFF);printf(NORMAL);
@@ -759,7 +783,7 @@ printf("O: Optional debug functions (bitmapped 0 - 255) \n\t");
 printf("T: generic extended Telemetry config\n\t");
 //printf("K: Klock speed  \n\t");
 //printf("D: Datalog mode (0,1,(W)ipe memory, (D)ump memory) see wiki\n\t");
-//printf("B: Battery (low power) mode \n\t");
+printf("A: bAttery (low power) mode \n\t");
 printf("F: Frequency output (antenna tuning mode)\n\t");
 //printf("H: secret band Hopping mode \n\n");
 
