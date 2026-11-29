@@ -42,12 +42,17 @@ char _Datalog_mode[2];
 char _U4B_chan[4];
 char _band_hop[2];
 char _band[2];
-
+uint16_t xmit_starts; //keeps track of starts/stops in battery mode
+uint16_t xmit_ends;
+int night_mode;
+float deg_f;
+int trigger_a_save=0;
+int trigger_sleep=0;
 
 static uint32_t telen_values[4];  //consolodate in an array to make coding easier
 static absolute_time_t LED_sequence_start_time;
-static int GPS_PPS_PIN;     //these get set based on values in defines.h, and also if custom PCB selected in user menu
-int RFOUT_PIN;            //will be fixed at 21 to use Kazu's fraction-pll
+static int GPS_PPS_PIN;    
+int RFOUT_PIN;            
 int Main_System_Clock_Speed;
 uint gpio_for_onewire;
 int force_transmit = 0;
@@ -65,9 +70,11 @@ uint32_t XMIT_FREQUENCY;
 uint32_t XMIT_FREQUENCY_10_METER;  //deprecated
 int xmit_count=0;
 int gps_state;
+int just_woke_up;
 int32_t seconds_for_lock_previous=0;
 double lat_delta;
 double lon_delta;
+
 
 
 const uint32_t freqs[14] =   							//A:LF,B:MF,C:160,D:80,E:60,F:40,G:30,H:20,I:17,J:15,K:12,L:10,M:6,N:2 
@@ -79,6 +86,8 @@ int main()
    stdio_init_all();
 	
 	StampPrintf("\n");DoLogPrint(); srand((unsigned int)time(NULL));// needed asap to wake up the USB stdio port (because StampPrintf includes stdio_init_all();). why though?
+	just_woke_up=1;
+	const float conversionFactor = 3.3f / (1 << 12);          //used for  temperature reading
 	for (int i=0;i < 5;i++) {printf("*");sleep_ms(100);}			
  
 	read_NVRAM();				//reads values of _callsign,  _verbosity etc from NVRAM. MUST READ THESE *BEFORE* InitPicoPins
@@ -128,13 +137,36 @@ int main()
 		user_interface();   
 		}
 		
-	if (atoi(_Optional_Debug)&(1<<3))  uart_puts(uart0, "about to change clock to 18Mhz \r\n");sleep_ms(100);  //GPio12 debugging 
-	
 	set_sys_clock_khz( Main_System_Clock_Speed* 1000, true);
 	
 	if (atoi(_Optional_Debug)&(1<<3)) uart_init(uart0, 9600);  //re-ecxecute baud rate setting
 	
 	InitPicoPins();			// Sets GPIO pins roles and directions and also ADC for voltage and temperature measurements (NVRAM must be read BEFORE this, otherwise dont know how to map IO)
+	night_mode=0;	  //by default
+	if (_battery_mode[0]=='1')
+		{
+			adc_select_input(4);	
+			float adc_X = (float)adc_read() * conversionFactor;
+			float tempC_raw_X = 27.0f - (adc_X - 0.706f) / 0.001721f;	
+			deg_f= (tempC_raw_X*1.8)+32;
+			if (atoi(_Optional_Debug)&(1<<3))
+				{char buffer[64];
+				sprintf(buffer, "temp on start: %.1f xmit starts: %d xmit ENDS: %d\r\n", deg_f,xmit_starts,xmit_ends);
+				uart_puts(uart0, buffer);
+				}
+		
+		if((deg_f<LOW_CUTOFF_TEMP_FOR_SLEEP) )
+		{
+			if (atoi(_Optional_Debug)&(1<<3)) uart_puts(uart0, "started up but F <0 so will do once and sleep\r\n");
+			night_mode=1;
+			xmit_starts++;  //incrment number of nighttime cycle starts
+			write_NVRAM();
+			sleep_ms(100);
+		}
+
+		}
+	
+	
 	I2C_init();
     printf("\nThe JAWBONE version: %s %s\nWSPR beacon init ..",__DATE__ ,__TIME__);	//messages are sent to USB serial port, 115200 baud
 	int band_as_int=_band[0]-'A';   
@@ -148,7 +180,6 @@ int main()
 			 
 		}	
 	
-	if (atoi(_Optional_Debug)&(1<<3))  uart_puts(uart0, "about to beacon init\r\n");  //GPio12 debugging output
    
 	 WSPRbeaconContext *pWB = WSPRbeaconInit(
         _callsign,/** the Callsign. */
@@ -183,16 +214,11 @@ int main()
 
     for(;;)   //loop every ~ half second
     {		
-		onewire_read();
+	
+	
+	
+	onewire_read();
 		I2C_read();
-		/* all this stuff redundnat and unneeded
-		if(WSPRbeaconIsGPSsolutionActive(pWB))
-			{
-				char *pgps_qth = WSPRbeaconGetLastQTHLocator(pWB);  //GET MAIDENHEAD       - this code in original fork wasnt working due to error in WSPRbeacon.c
-				if(pgps_qth)
-					strncpy(pWB->_pu8_locator, pgps_qth, 6);     //does full 6 char maidenhead 									 
-			if (pWSPR->_pTX->_p_oscillator->_pGPStime->_time_data.sat_count > pWSPR->_txSched.max_sats_seen_today) pWSPR->_txSched.max_sats_seen_today=pWSPR->_pTX->_p_oscillator->_pGPStime->_time_data.sat_count;
-			}   */     
  
 		WSPRbeaconTxScheduler(pWB, YES);   
                 
@@ -215,10 +241,11 @@ int main()
 			user_interface();   
 			}
 
-		const float conversionFactor = 3.3f / (1 << 12);          //read temperature
+		
 		adc_select_input(4);	
 		float adc = (float)adc_read() * conversionFactor;
 		float tempC_raw = 27.0f - (adc - 0.706f) / 0.001721f;		
+		deg_f= (tempC_raw*1.8)+32;
 		if (tempC==0) tempC=tempC_raw;  //if tempC still uninitialized, preload its value
 		tempC= (0.99*tempC) + (0.01*tempC_raw);  // implements a 1st order IIR lowpass filter (aka "one-line DSP")
 		pWB->_txSched.temp_in_Celsius=tempC;           
@@ -238,9 +265,18 @@ int main()
 		
 				handle_LED(pWB->_txSched.led_mode); 
 				sleep_ms(50); 
-		if (atoi(_Optional_Debug)&(1<<3))  uart_puts(uart0, ".");  //GPio12 debugging output
+		//if (atoi(_Optional_Debug)&(1<<3))  uart_puts(uart0, ".");  //GPio12 debugging output
 		DoLogPrint(); 	
-	}
+		if (trigger_sleep==1)
+		{
+			write_NVRAM();
+			sleep_ms(100);	
+			if (atoi(_Optional_Debug)&(1<<3)) uart_puts(uart0, "gonna sleep\r\n");
+			sleep_ms(100);	
+			gpio_set_dir(GPS_ENABLE_PIN, GPIO_IN);  //let the mosfet drive float
+			go_to_sleep();
+		}
+}
 }
 ///////////////////////////////////
 static void sleep_callback(void) {
@@ -641,6 +677,13 @@ strncpy(_U4B_chan, flash_target_contents+23, 3); _U4B_chan[3]=0; //null terminat
 strncpy(_band_hop, flash_target_contents+26, 1);
 strncpy(_band, flash_target_contents+27, 1);
 strncpy(_Optional_Debug, flash_target_contents+28, 3);
+//strncpy( xmit_starts, flash_target_contents+31, 2);
+//strncpy( xmit_ends, flash_target_contents+33, 2);
+memcpy(&xmit_starts, flash_target_contents + 31, 2);
+memcpy(&xmit_ends, flash_target_contents + 33, 2);
+
+
+
 }
 /////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -668,6 +711,11 @@ void write_NVRAM(void)
 	strncpy(data_chunk+26,_band_hop, 1);
 	strncpy(data_chunk+27,_band, 1);
 	strncpy(data_chunk+28,_Optional_Debug, 3);
+	//strncpy(data_chunk+31,xmit_starts, 2);
+	//strncpy(data_chunk+33,xmit_ends, 2);
+	memcpy(data_chunk + 31, &xmit_starts, 2);
+	memcpy(data_chunk + 33, &xmit_ends, 2);
+
 
 	uint32_t ints = save_and_disable_interrupts();
     flash_range_erase(FLASH_TARGET_OFFSET, FLASH_SECTOR_SIZE);  //a "Sector" is 4096 bytes             FLASH_TARGET_OFFSET,FLASH_SECTOR_SIZE,FLASH_PAGE_SIZE = 040000x, 4096, 256
@@ -1166,25 +1214,65 @@ void reboot_now()
 printf("\n\nrebooting...");watchdog_enable(100, 1);for(;;)	{}
 }
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-void go_to_sleep()
+void go_to_sleep(void)
 {
-			/*
-			removing for now because 1) sleep doesnt work with new PLL setup and 2) updated pico-extras caused issues
-			datetime_t t = {.year  = 2020,.month = 01,.day= 01, .dotw= 1,.hour=1,.min= 1,.sec = 00};			
-			rtc_init(); // Start the RTC
-			rtc_set_datetime(&t);
-			uart_default_tx_wait_blocking();
-			datetime_t alarm_time = t;
+    struct tm current_time = {
+        .tm_year = 120,   // 2020 (years since 1900)
+        .tm_mon  = 0,     // January (0-11)
+        .tm_mday = 1,
+        .tm_wday = 3,     // Wednesday (0=Sunday)
+        .tm_hour = 1,
+        .tm_min  = 1,
+        .tm_sec  = 0
+    };
 
-			alarm_time.min += 20;	//sleep for 20 minutes.
-			//alarm_time.sec += 15;
+    struct tm alarm_time = current_time;
+			gpio_put(GPS_ENABLE_PIN,1);
+			gpio_put(VFO_ENABLE_PIN,1);
+			//this turn them BOTH off, must turn on later as needed
 
-			gpio_set_irq_enabled(GPS_PPS_PIN, GPIO_IRQ_EDGE_RISE, false); //this is needed to disable IRQ callback on PPS
-			pico_fractional_pll_deinit();  //this is (was?) needed, otherwise causes instant reboot
-			sleep_run_from_dormant_source(DORMANT_SOURCE_ROSC);  //this reduces sleep draw to 2mA! (without this will still sleep, but only at 8mA)
-			sleep_goto_sleep_until(&alarm_time, &sleep_callback);	//blocks here during sleep perfiod
-			{watchdog_enable(100, 1);for(;;)	{} }  //recovering from sleep is messy, so this makes it reboot to get a fresh start
-			*/
+
+
+
+    // One minute until wakeup
+    alarm_time.tm_min += 2;
+
+    // Initialize AON timer / RP2040 RTC
+    if (!aon_timer_start_calendar(&current_time))
+    {
+        panic("AON timer initialization failed");
+    }
+
+    // Switch system clocks to ROSC
+    // This does NOT enter DORMANT mode.
+    sleep_run_from_dormant_source(DORMANT_SOURCE_ROSC);
+
+    // Keep only the RTC clock running during SLEEP
+    clocks_hw->sleep_en0 = CLOCKS_SLEEP_EN0_CLK_RTC_RTC_BITS;
+    clocks_hw->sleep_en1 = 0;
+
+    // Configure RTC alarm
+    aon_timer_enable_alarm_calendar(
+        &alarm_time,
+        sleep_callback,
+        false
+    );
+
+    // Flush pending serial output
+    stdio_flush();
+
+    // Enable processor deep sleep
+    scb_hw->scr |= ARM_CPU_PREFIXED(SCR_SLEEPDEEP_BITS);
+
+    // Enter SLEEP until RTC interrupt
+    __wfi();
+
+    // Woke up. Force watchdog reset.
+    watchdog_enable(100, 1);
+
+    for (;;)
+    {
+    }
 }
 ////////////////////////////////////
 void process_chan_num()   

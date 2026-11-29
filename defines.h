@@ -21,6 +21,8 @@
 #define FLASH_TARGET_OFFSET (256 * 1024) //leaves 256k of space for the program
 #define CONFIG_LOCATOR4 "AA22AB"       	       //gets overwritten by gps data anyway       
 
+#define LOW_CUTOFF_TEMP_FOR_SLEEP 666
+
 //////////////// Other defines ////////////////////////////
 #define FALSE 0                                     /* Something is false. */
 #define TRUE 1                                       /* Something is true. */

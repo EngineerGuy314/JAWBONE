@@ -57,6 +57,13 @@ extern int RFOUT_PIN;
 extern int xmit_count;
 extern int32_t seconds_for_lock_previous;
 extern int gps_state;
+extern uint16_t xmit_starts; //keeps track of starts/stops in battery mode
+extern uint16_t xmit_ends;
+extern int night_mode;
+extern int trigger_a_save;
+extern int trigger_sleep;
+extern float deg_f;
+
 
 static void sleep_callback(void) {
     printf("RTC woke us up\n");
@@ -340,7 +347,18 @@ int WSPRbeaconTxScheduler(WSPRbeaconContext *pctx, int verbose)   // called ever
 				//start_time = get_absolute_time();     //reset "start_time" so we know when this packet ends
 				start_time = delayed_by_us(start_time, 120000000LL); //reset "start_time" so we know when this packet ends
 				SEQ=70;
-																if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<2))printf("going to do aother pak immediately\n");
+				
+
+				if (night_mode==1)                  //if night mode dont bother with xteneded telen
+					if(schedule[current_minute]>2)
+					{
+						if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<3)) uart_puts(uart0, "night mode so gonna skip this TELEN\r\n");
+						xmit_ends++;
+						trigger_a_save=1;
+						trigger_sleep=1;
+					}
+
+								if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<2))printf("going to do aother pak immediately\n");
 			}	
 		else
 		{
@@ -348,6 +366,35 @@ int WSPRbeaconTxScheduler(WSPRbeaconContext *pctx, int verbose)   // called ever
 				SEQ=10;   //turn GPS back on
 
 																				if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<2))printf("no pak next, turning GPS back on. time since initial GPS lock: %.1f secs\n",absolute_time_diff_us(start_time_of_GPS_search, get_absolute_time())/1000000.0);			
+				if (night_mode==1)
+				{
+					if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<3))
+						{char buffer[64];
+							sprintf(buffer, "finned a nigyht XMIT, boutt sleep xmit starts: %d xmit ENDS: %d\r\n",xmit_starts,xmit_ends);
+							uart_puts(uart0, buffer);
+						}
+					xmit_ends++;
+					trigger_a_save=1;
+					trigger_sleep=1;
+					
+				}
+				else
+				{
+					if (deg_f<LOW_CUTOFF_TEMP_FOR_SLEEP) //we are transition from day mode to night mode
+					{
+					if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<3))
+						{char buffer[64];
+							sprintf(buffer, "finned a DAYTIME xmit, but its gotten cold, gonna sleep %d xmit ENDS: %d\r\n",xmit_starts,xmit_ends);
+							uart_puts(uart0, buffer);
+						}
+					xmit_starts=0;
+					xmit_ends=0;
+					trigger_a_save=1;
+					trigger_sleep=1;
+					
+					}
+				
+				}
 		}
 
 	}
