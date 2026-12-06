@@ -151,7 +151,7 @@ int main()
 			deg_f= (tempC_raw_X*1.8)+32;
 			if (atoi(_Optional_Debug)&(1<<3))
 				{char buffer[64];
-				sprintf(buffer, "temp on start: %.1f xmit starts: %d xmit ENDS: %d\r\n", deg_f,xmit_starts,xmit_ends);
+				snprintf(buffer, sizeof buffer, "temp on start: %.1f xmit starts: %d xmit ENDS: %d\r\n", deg_f,xmit_starts,xmit_ends);
 				uart_puts(uart0, buffer);
 				}
 		
@@ -1190,13 +1190,13 @@ void datalog_loop()          //datalogging is very out of date
 				if (RfGen._pGPStime->_time_data.sat_count>=4)
 				{
 				sleep_ms(3000); //even though sat count seen, wait a bit longer
-				sprintf(string_to_log,"latitutde:,%lli,longitude:,%lli,altitude:,%f,sat count:,%d,time:,%s,temp:,%f,bat voltage:,%f,seconds to aquisition:,%d\n",RfGen._pGPStime->_time_data._i64_lon_100k,RfGen._pGPStime->_time_data._i64_lat_100k,RfGen._pGPStime->_altitude,RfGen._pGPStime->_time_data.sat_count,RfGen._pGPStime->_time_data._full_time_string,tempf,volts,elapsed_seconds);
+				snprintf(string_to_log,sizeof string_to_log,"latitutde:,%lli,longitude:,%lli,altitude:,%f,sat count:,%d,time:,%s,temp:,%f,bat voltage:,%f,seconds to aquisition:,%d\n",RfGen._pGPStime->_time_data._i64_lat_100k,RfGen._pGPStime->_time_data._i64_lon_100k,RfGen._pGPStime->_altitude,RfGen._pGPStime->_time_data.sat_count,RfGen._pGPStime->_time_data._full_time_string,tempf,volts,elapsed_seconds);
 				write_to_next_avail_flash(string_to_log);
 				printf("GPS data has been logged.\n");
 				}
 					else
 				{
-				sprintf(string_to_log,"no reading, time might be:,%s,temp:,%f,bat voltage:,%f\n",RfGen._pGPStime->_time_data._full_time_string,tempf,volts);
+				snprintf(string_to_log,sizeof string_to_log,"no reading, time might be:,%s,temp:,%f,bat voltage:,%f\n",RfGen._pGPStime->_time_data._full_time_string,tempf,volts);
 				write_to_next_avail_flash(string_to_log);
 				printf("NO GPS seen :-(\n");
 				}

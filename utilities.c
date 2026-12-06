@@ -1073,8 +1073,9 @@ uint8_t i2cSendRegister(uint8_t reg, uint8_t data)
 	uint8_t buf[2];
 	buf[0]=reg;
 	buf[1]=data;
-	i2c_write_blocking(i2c0, SI5351_ADDR, buf, 2, false);
+	int written = i2c_write_blocking(i2c0, SI5351_ADDR, buf, 2, false);
 //	 printf("%d,%X \n",reg,data);
+	return written == 2 ? 0 : 1;   //0 on success (was missing: the function returned nothing)
 }
 void si5351_stop()
 {
