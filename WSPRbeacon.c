@@ -342,7 +342,11 @@ int WSPRbeaconTxScheduler(WSPRbeaconContext *pctx, int verbose)   // called ever
 	if (SEQ==90)   //check if this next slot has a packet
 	{
 		
-		if(schedule[current_minute]>0)	//if has a packet, do another packet immediately without re-enabling GPS
+		//if has a packet, do another packet immediately without re-enabling GPS. Except the first packet
+		//of the next window (type 1): with all five slots in use there is never a gap, and the GPS would
+		//never be switched on again, so every later packet would carry the first fix of the day.
+		//Going back to SEQ 10 gets a fresh fix and time; that window is skipped while it does.
+		if((schedule[current_minute]>0)&&(schedule[current_minute]!=1))
 			{
 				//start_time = get_absolute_time();     //reset "start_time" so we know when this packet ends
 				start_time = delayed_by_us(start_time, 120000000LL); //reset "start_time" so we know when this packet ends
