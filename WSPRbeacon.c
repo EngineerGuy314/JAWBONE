@@ -380,7 +380,7 @@ int WSPRbeaconTxScheduler(WSPRbeaconContext *pctx, int verbose)   // called ever
 				}
 				else
 				{
-					if (deg_f<LOW_CUTOFF_TEMP_FOR_SLEEP) //we are transition from day mode to night mode
+					if ((pctx->_txSched.low_power_mode==1)&&(deg_f<LOW_CUTOFF_TEMP_FOR_SLEEP)) //battery mode only: we are transition from day mode to night mode
 					{
 					if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<3))
 						{char buffer[64];
