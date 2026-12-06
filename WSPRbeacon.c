@@ -286,12 +286,12 @@ int WSPRbeaconTxScheduler(WSPRbeaconContext *pctx, int verbose)   // called ever
 	if (SEQ==60) //GPS Off, VFO ON. also convert last known good positions to characters
 	{
 
-    char ten_char_grid[10];
+    char ten_char_grid[11];   //10 characters plus the terminator
 
 		//the next line extracts 10 grid chars from actuall gps positions
-	snprintf(ten_char_grid,11,get_mh((1e-7 * (double)pctx->_pTX->_p_oscillator->_pGPStime->_time_data._i64_lat_100k), (1e-7 * (double)pctx->_pTX->_p_oscillator->_pGPStime->_time_data._i64_lon_100k), 10));
+	snprintf(ten_char_grid,sizeof ten_char_grid,"%s",get_mh((1e-7 * (double)pctx->_pTX->_p_oscillator->_pGPStime->_time_data._i64_lat_100k), (1e-7 * (double)pctx->_pTX->_p_oscillator->_pGPStime->_time_data._i64_lon_100k), 10));
 
-	snprintf(pctx->_pu8_locator,7,ten_char_grid, 6);
+	snprintf((char *)pctx->_pu8_locator,sizeof pctx->_pu8_locator,"%.6s",ten_char_grid);
 	strncpy(_4_char_version_of_locator, pctx->_pu8_locator, 4);     //only take first 4 chars of locator
 	_4_char_version_of_locator[4]=0;  //add null terminator
 	grid5 = pctx->_pu8_locator[4];  //record the values of grid chars 5 and 6 now, but they won't be used until packet type 2 is created
@@ -651,14 +651,14 @@ void WSPRbeaconDumpContext(const WSPRbeaconContext *pctx)  //called ~ every 20 s
 /// @remark It uses third-party project https://github.com/sp6q/maidenhead .
 char *WSPRbeaconGetLastQTHLocator(WSPRbeaconContext *pctx)                   //called every second or so
 {
-    char ten_char_grid[10];
+    char ten_char_grid[11];   //10 characters plus the terminator
     double lat = 1e-7 * (double)pctx->_pTX->_p_oscillator->_pGPStime->_time_data._i64_lat_100k;  //Roman's original code used 1e-5 instead (bug)
     double lon = 1e-7 * (double)pctx->_pTX->_p_oscillator->_pGPStime->_time_data._i64_lon_100k;  //Roman's original code used 1e-5 instead (bug)
 /*    lon+=(double)0.3 + (0.03*(double)pctx->_txSched.minutes_since_boot);
 	lon+=(double)1.2;
 	lon+=(double)0.01*(double)pctx->_txSched.minutes_since_boot;  //DEBUGGING to simulate motion     */
 
-	snprintf(ten_char_grid,11,get_mh(lat, lon, 10));
+	snprintf(ten_char_grid,sizeof ten_char_grid,"%s",get_mh(lat, lon, 10));
 	grid7=ten_char_grid[6];
 	grid8=ten_char_grid[7];
 	grid9=ten_char_grid[8];
