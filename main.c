@@ -150,14 +150,20 @@ int main()
 			float tempC_raw_X = 27.0f - (adc_X - 0.706f) / 0.001721f;	
 			deg_f= (tempC_raw_X*1.8)+32;
 			if (atoi(_Optional_Debug)&(1<<3))
-				{char buffer[64];
+				{char buffer[264];
 				sprintf(buffer, "temp on start: %.1f xmit starts: %d xmit ENDS: %d\r\n", deg_f,xmit_starts,xmit_ends);
 				uart_puts(uart0, buffer);
 				}
 		
 		if((deg_f<LOW_CUTOFF_TEMP_FOR_SLEEP) )
 		{
-			if (atoi(_Optional_Debug)&(1<<3)) uart_puts(uart0, "started up but F <0 so will do once and sleep\r\n");
+			
+			if (atoi(_Optional_Debug)&(1<<3))
+				{char buffer[264];
+				sprintf(buffer, "started up but F %f < %d so will do once and sleep\r\n", deg_f,LOW_CUTOFF_TEMP_FOR_SLEEP);
+				uart_puts(uart0, buffer);
+				}
+			
 			night_mode=1;
 			xmit_starts++;  //incrment number of nighttime cycle starts
 			write_NVRAM();
@@ -258,17 +264,22 @@ int main()
 		pWB->_txSched.voltage=volts;
 
  		process_TELEN_data();                          //if needed, this puts data into DEXT variables. You can remove this and set the data yourself as shown in the next few lines
-				if(0 == ++tick2 % 10)      //every ~5 sec
-				{
-				if (pWB->_txSched.verbosity>=1) StampPrintf("Temp: %0.1f  Volts: %0.1f  Altitude: %0.0f  Satellite count: %d\n", tempU,volts,RfGen._pGPStime->_altitude ,RfGen._pGPStime->_time_data.sat_count);		
-				}
+									if(0 == ++tick2 % 10)      //every ~5 sec
+									{
+									if (pWB->_txSched.verbosity>=1) StampPrintf("Temp: %0.1f  Volts: %0.1f  Altitude: %0.0f  Satellite count: %d\n", tempU,volts,RfGen._pGPStime->_altitude ,RfGen._pGPStime->_time_data.sat_count);		
+									}
 		
-				handle_LED(pWB->_txSched.led_mode); 
-				sleep_ms(50); 
+		handle_LED(pWB->_txSched.led_mode); 
+		sleep_ms(50); 
 		//if (atoi(_Optional_Debug)&(1<<3))  uart_puts(uart0, ".");  //GPio12 debugging output
 		DoLogPrint(); 	
 		if (trigger_sleep==1)
 		{
+
+     
+
+			if (atoi(_Optional_Debug)&(1<<3)) uart_puts(uart0, "gonna sleep 1 of 2\r\n");
+			sleep_ms(10);
 			write_NVRAM();
 			sleep_ms(100);	
 			if (atoi(_Optional_Debug)&(1<<3)) uart_puts(uart0, "gonna sleep\r\n");
@@ -280,7 +291,8 @@ int main()
 }
 ///////////////////////////////////
 static void sleep_callback(void) {
-    printf("RTC woke us up\n");
+
+   printf("RTC woke us up\n");
 }
 
 /*****************************************************************************************************************/
@@ -373,6 +385,17 @@ void process_TELEN_data(void)
 
 
 							break;
+
+				case '9': 			//only for battery mode .example https://wsprtv.com?cs=AB1ABC&ch=589&band=20m&start_date=2026-12-07&ct_dec=ct,s:2_650:0:1,280:0:1,500:0:1,20:0:1,20:0:1&ct_labels=solar_mv,GPS_aqui,mins_since_boot,night_starts,night_ends
+							pWSPR->telem_vals_and_ranges[i][0]=(v_and_r){round((float)adc_read() * conversionFactor * 3.0f * 10),650}; 									
+							pWSPR->telem_vals_and_ranges[i][1]=(v_and_r){pWSPR->_txSched.seconds_for_lock,280}; //10X increase
+							pWSPR->telem_vals_and_ranges[i][2]=(v_and_r){(int)round(pWSPR->_txSched.minutes_since_boot),500}; 
+							pWSPR->telem_vals_and_ranges[i][3]=(v_and_r){xmit_starts,20};
+							pWSPR->telem_vals_and_ranges[i][4]=(v_and_r){xmit_ends,20}; 
+
+
+							break;
+
 
 				case 'A': 			//GET testing
 							/*pWSPR->telem_vals_and_ranges[i][0]=(v_and_r){0,13}; 
@@ -1230,12 +1253,13 @@ void go_to_sleep(void)
 			gpio_put(GPS_ENABLE_PIN,1);
 			gpio_put(VFO_ENABLE_PIN,1);
 			//this turn them BOTH off, must turn on later as needed
+		gpio_set_dir(GPS_ENABLE_PIN, GPIO_IN); //let them both float
+		gpio_set_dir(VFO_ENABLE_PIN, GPIO_IN); 
 
 
 
-
-    // One minute until wakeup
-    alarm_time.tm_min += 2;
+    // 50 minutes until wakeup
+    alarm_time.tm_min += 2; //wuz
 
     // Initialize AON timer / RP2040 RTC
     if (!aon_timer_start_calendar(&current_time))
@@ -1245,9 +1269,11 @@ void go_to_sleep(void)
 
     // Switch system clocks to ROSC
     // This does NOT enter DORMANT mode.
-    sleep_run_from_dormant_source(DORMANT_SOURCE_ROSC);
-
-    // Keep only the RTC clock running during SLEEP
+    //sleep_run_from_dormant_source(DORMANT_SOURCE_ROSC);   //might not be accurate enough, use XOSC instead
+	sleep_run_from_dormant_source(DORMANT_SOURCE_XOSC);
+    
+	
+	// Keep only the RTC clock running during SLEEP
     clocks_hw->sleep_en0 = CLOCKS_SLEEP_EN0_CLK_RTC_RTC_BITS;
     clocks_hw->sleep_en1 = 0;
 
@@ -1267,7 +1293,8 @@ void go_to_sleep(void)
     // Enter SLEEP until RTC interrupt
     __wfi();
 
-    // Woke up. Force watchdog reset.
+    sleep_power_up(); 
+	// Woke up. Force watchdog reset.
     watchdog_enable(100, 1);
 
     for (;;)
