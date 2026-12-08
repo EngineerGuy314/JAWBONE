@@ -145,7 +145,7 @@ int main()
 	night_mode=0;	  //by default
 	if (_battery_mode[0]=='1')
 		{
-			adc_select_input(4);	
+			adc_select_input(4);	adc_read();                  // Discard first conversion
 			float adc_X = (float)adc_read() * conversionFactor;
 			float tempC_raw_X = 27.0f - (adc_X - 0.706f) / 0.001721f;	
 			deg_f= (tempC_raw_X*1.8)+32;
@@ -248,7 +248,7 @@ int main()
 			}
 
 		
-		adc_select_input(4);	
+		adc_select_input(4);	adc_read();                  // Discard first conversion
 		float adc = (float)adc_read() * conversionFactor;
 		float tempC_raw = 27.0f - (adc - 0.706f) / 0.001721f;		
 		deg_f= (tempC_raw*1.8)+32;
@@ -276,8 +276,6 @@ int main()
 		if (trigger_sleep==1)
 		{
 
-     
-
 			if (atoi(_Optional_Debug)&(1<<3)) uart_puts(uart0, "gonna sleep 1 of 2\r\n");
 			sleep_ms(10);
 			write_NVRAM();
@@ -287,6 +285,22 @@ int main()
 			gpio_set_dir(GPS_ENABLE_PIN, GPIO_IN);  //let the mosfet drive float
 			go_to_sleep();
 		}
+
+
+		if (trigger_a_save==1)
+		{
+
+			if (atoi(_Optional_Debug)&(1<<3)) uart_puts(uart0, "saving but not sleeping\r\n");
+			sleep_ms(10);
+			write_NVRAM();
+			sleep_ms(100);	
+			if (atoi(_Optional_Debug)&(1<<3)) uart_puts(uart0, "done saving, should continue\r\n");
+			sleep_ms(100);	
+			trigger_a_save=0;
+		}
+
+
+
 }
 }
 ///////////////////////////////////

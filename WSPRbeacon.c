@@ -377,6 +377,7 @@ int WSPRbeaconTxScheduler(WSPRbeaconContext *pctx, int verbose)   // called ever
 		pctx->_txSched.led_mode = 3; //TRansmittion in progress
 		SEQ=70;
 		xmit_count++;
+				if (atoi(_Optional_Debug)&(1<<3))  {uart_puts(uart0, "60 sent it to 70\r\n");sleep_ms(10);}
 	}
 
 	if (SEQ==70) //create and send packet
@@ -396,6 +397,7 @@ int WSPRbeaconTxScheduler(WSPRbeaconContext *pctx, int verbose)   // called ever
 			current_minute=(current_minute+2)%10;   //increment in case we come back around here without re-enabling gps
 			SEQ=80;		
 																		if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<2))	printf("stating pak, current minute (after increment) is %d ",current_minute);
+																		if (atoi(_Optional_Debug)&(1<<3))  {uart_puts(uart0, "70 sent it to 80\r\n");sleep_ms(10);}
 	}
 
 	if (SEQ==80)       //wait for end of this packet being transmitted
@@ -405,6 +407,7 @@ int WSPRbeaconTxScheduler(WSPRbeaconContext *pctx, int verbose)   // called ever
 		{
 			SEQ=90;
 																			if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<2)) printf("end of pak detected time since initial GPS lock: %.1f secs\n",absolute_time_diff_us(start_time_of_GPS_search, get_absolute_time())/1000000.0);			
+																					if (atoi(_Optional_Debug)&(1<<3))  {uart_puts(uart0, "80 sent it to 90\r\n");sleep_ms(10);}
 		}
 	}
 
@@ -422,27 +425,29 @@ int WSPRbeaconTxScheduler(WSPRbeaconContext *pctx, int verbose)   // called ever
 				if (night_mode==1)                  //if night mode dont bother with xteneded telen
 					if(schedule[current_minute]>2)
 					{
-						if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<3)) uart_puts(uart0, "night mode so gonna skip this TELEN\r\n");
+						if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<3)) uart_puts(uart0, "night mode so gonna skip this TELEN\r\n"); sleep_ms(10);
 						xmit_ends++;
 						trigger_a_save=1;
 						trigger_sleep=1;
 					}
 
 								if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<2))printf("going to do aother pak immediately\n");
+								if (atoi(_Optional_Debug)&(1<<3))  {uart_puts(uart0, "90 going to do aother pak\r\n");sleep_ms(10);}
 			}	
 		else
 		{
 				pctx->_txSched.voltage_at_xmit=pctx->_txSched.voltage; //done xmitting so save voltage during xmit
 				SEQ=10;   //turn GPS back on
+																				if (atoi(_Optional_Debug)&(1<<3))  {uart_puts(uart0, "90 decides no next pak\r\n");sleep_ms(10);}
 
 																				if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<2))printf("no pak next, turning GPS back on. time since initial GPS lock: %.1f secs\n",absolute_time_diff_us(start_time_of_GPS_search, get_absolute_time())/1000000.0);			
 				if (night_mode==1)
 				{
-					if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<3))
-						{char buffer[264];
-							sprintf(buffer, "finned X a nigyht XMIT A, boutt sleep xmit starts: %d xmit ENDS: %d deg F: %.1f\r\n",xmit_starts,xmit_ends,deg_f);
-							uart_puts(uart0, buffer);
-						}
+												if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<3))
+													{char buffer[264];
+														sprintf(buffer, "finned X a nigyht XMIT A, boutt sleep xmit starts: %d xmit ENDS: %d deg F: %.1f\r\n",xmit_starts,xmit_ends,deg_f);
+														uart_puts(uart0, buffer);
+													}
 					xmit_ends++;
 					trigger_a_save=1;
 					trigger_sleep=1;
@@ -454,13 +459,13 @@ int WSPRbeaconTxScheduler(WSPRbeaconContext *pctx, int verbose)   // called ever
 					{
 					if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<3))
 						{char buffer[264];
-							sprintf(buffer, "finned Y a DAYTIME xmit B, but its gotten cold, gonna sleep  starts %d xmit ENDS: %d degreesF: %f\r\n",xmit_starts,xmit_ends,deg_f);
+							sprintf(buffer, "finned Y a DAYTIME xmit B, but its gotten cold, gonna sleep  starts %d xmit ENDS: %d degreesF: %.1f\r\n",xmit_starts,xmit_ends,deg_f);
 							uart_puts(uart0, buffer);
 						}
 					xmit_starts=0;
 					xmit_ends=0; 
 					trigger_a_save=1;
-					trigger_sleep=1;
+
 					
 					}
 				
