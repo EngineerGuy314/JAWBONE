@@ -44,7 +44,7 @@ char _band_hop[2];
 char _band[2];
 uint16_t xmit_starts; //keeps track of starts/stops in battery mode
 uint16_t xmit_ends;
-int night_mode;
+uint16_t sleep_code;
 float deg_f;
 int trigger_a_save=0;
 int trigger_sleep=0;
@@ -66,11 +66,12 @@ OW one_wire_interface;   //onewire interface
 RfGenStruct RfGen = {0};
 static float volts=0;
 static float tempC=0;
+float voltage_global;
+float temp_global;
 uint32_t XMIT_FREQUENCY;
 uint32_t XMIT_FREQUENCY_10_METER;  //deprecated
 int xmit_count=0;
 int gps_state;
-int just_woke_up;
 int32_t seconds_for_lock_previous=0;
 double lat_delta;
 double lon_delta;
@@ -86,7 +87,6 @@ int main()
    stdio_init_all();
 	
 	StampPrintf("\n");DoLogPrint(); srand((unsigned int)time(NULL));// needed asap to wake up the USB stdio port (because StampPrintf includes stdio_init_all();). why though?
-	just_woke_up=1;
 	const float conversionFactor = 3.3f / (1 << 12);          //used for  temperature reading
 	for (int i=0;i < 5;i++) {printf("*");sleep_ms(100);}			
  
@@ -113,6 +113,8 @@ int main()
 					sleep_ms(100);gpio_put(LED_PIN, 0);sleep_ms(100);}
 
 	read_NVRAM();  //redundant, but doing it here to display nvram on screen 
+	//											if (atoi(_Optional_Debug)&(1<<3))  uart_puts(uart0, "NVRAM read\r\n");  //GPio12 debugging output
+
 	if (check_data_validity()==-1)  //if data was bad, breathe LED for 15 seconds and reboot. or if user presses a key enter setup
 		{
 			printf("\nBAD values in NVRAM detected! will reboot in 10 seconds... press any key to enter user-setup menu..\n");
@@ -138,38 +140,18 @@ int main()
 		}
 		
 	set_sys_clock_khz( Main_System_Clock_Speed* 1000, true);
-	
 	if (atoi(_Optional_Debug)&(1<<3)) uart_init(uart0, 9600);  //re-ecxecute baud rate setting
+
+	//										if (atoi(_Optional_Debug)&(1<<3))  uart_puts(uart0, "sys clock changed\r\n");  //GPio12 debugging output
 	
 	InitPicoPins();			// Sets GPIO pins roles and directions and also ADC for voltage and temperature measurements (NVRAM must be read BEFORE this, otherwise dont know how to map IO)
-	night_mode=0;	  //by default
 	if (_battery_mode[0]=='1')
 		{
-			adc_select_input(4);	adc_read();                  // Discard first conversion
-			float adc_X = (float)adc_read() * conversionFactor;
-			float tempC_raw_X = 27.0f - (adc_X - 0.706f) / 0.001721f;	
-			deg_f= (tempC_raw_X*1.8)+32;
 			if (atoi(_Optional_Debug)&(1<<3))
 				{char buffer[264];
-				sprintf(buffer, "temp on start: %.1f xmit starts: %d xmit ENDS: %d\r\n", deg_f,xmit_starts,xmit_ends);
-				uart_puts(uart0, buffer);
+				sprintf(buffer, "BATmode, xmitstarts: %d xmitENDS: %d sleep code: %d\r\n", xmit_starts,xmit_ends,sleep_code);
+				uart_puts(uart0, buffer);sleep_ms(10);
 				}
-		
-		if((deg_f<LOW_CUTOFF_TEMP_FOR_SLEEP) )
-		{
-			
-			if (atoi(_Optional_Debug)&(1<<3))
-				{char buffer[264];
-				sprintf(buffer, "started up but F %f < %d so will do once and sleep\r\n", deg_f,LOW_CUTOFF_TEMP_FOR_SLEEP);
-				uart_puts(uart0, buffer);
-				}
-			
-			night_mode=1;
-			xmit_starts++;  //incrment number of nighttime cycle starts
-			write_NVRAM();
-			sleep_ms(100);
-		}
-
 		}
 	
 	
@@ -185,8 +167,7 @@ int main()
 			case '4':XMIT_FREQUENCY+=80;break;
 			 
 		}	
-	
-   
+	   
 	 WSPRbeaconContext *pWB = WSPRbeaconInit(
         _callsign,/** the Callsign. */
         CONFIG_LOCATOR4,/**< the default QTH locator if GPS isn't used. */
@@ -216,7 +197,7 @@ int main()
 	LED_sequence_start_time = get_absolute_time();
 	if (_Datalog_mode[0]=='1') datalog_loop();
 	
-	if (atoi(_Optional_Debug)&(1<<3))  uart_puts(uart0, "LOOPing...\r\n");  //GPio12 debugging output
+											if (atoi(_Optional_Debug)&(1<<3))  uart_puts(uart0, "LOOPing...\r\n");  //GPio12 debugging output
 
     for(;;)   //loop every ~ half second
     {		
@@ -251,18 +232,20 @@ int main()
 		adc_select_input(4);	adc_read();                  // Discard first conversion
 		float adc = (float)adc_read() * conversionFactor;
 		float tempC_raw = 27.0f - (adc - 0.706f) / 0.001721f;		
-		deg_f= (tempC_raw*1.8)+32;
+		temp_global= (tempC_raw*1.8)+32;
 		if (tempC==0) tempC=tempC_raw;  //if tempC still uninitialized, preload its value
 		tempC= (0.99*tempC) + (0.01*tempC_raw);  // implements a 1st order IIR lowpass filter (aka "one-line DSP")
 		pWB->_txSched.temp_in_Celsius=tempC;           
 		RfGen._pGPStime->temp_in_Celsius=tempC;
 		
-		adc_select_input(3);  //if setup correctly, ADC3 reads Vsys   // read voltage
+		adc_select_input(3); sleep_ms(1); //if setup correctly, ADC3 reads Vsys   // read voltage
 		float volts_raw = 3*(float)adc_read() * conversionFactor;         //times 3 because of onboard voltage divider
 		if (volts==0) volts=volts_raw; //if volts still uninitialized, preload its value
 		volts=	(0.99*volts)+(0.01*volts_raw);	// implements a 1st order IIR lowpass filter (aka "one-line DSP")
+		voltage_global=volts;
 		pWB->_txSched.voltage=volts;
-
+		
+	
  		process_TELEN_data();                          //if needed, this puts data into DEXT variables. You can remove this and set the data yourself as shown in the next few lines
 									if(0 == ++tick2 % 10)      //every ~5 sec
 									{
@@ -273,33 +256,26 @@ int main()
 		sleep_ms(50); 
 		//if (atoi(_Optional_Debug)&(1<<3))  uart_puts(uart0, ".");  //GPio12 debugging output
 		DoLogPrint(); 	
+		if (trigger_a_save==1)
+		{
+			if (atoi(_Optional_Debug)&(1<<3)) uart_puts(uart0, "saving\r\n");
+			sleep_ms(10);
+			write_NVRAM();
+			sleep_ms(10);	
+			if (atoi(_Optional_Debug)&(1<<3)) uart_puts(uart0, "done saving\r\n");
+			sleep_ms(10);	
+			trigger_a_save=0;
+		}
 		if (trigger_sleep==1)
 		{
 
-			if (atoi(_Optional_Debug)&(1<<3)) uart_puts(uart0, "gonna sleep 1 of 2\r\n");
-			sleep_ms(10);
-			write_NVRAM();
-			sleep_ms(100);	
 			if (atoi(_Optional_Debug)&(1<<3)) uart_puts(uart0, "gonna sleep\r\n");
-			sleep_ms(100);	
+			sleep_ms(100);
+			trigger_sleep=0;			
 			gpio_set_dir(GPS_ENABLE_PIN, GPIO_IN);  //let the mosfet drive float
+			gpio_set_dir(VFO_ENABLE_PIN, GPIO_IN);  //let the oscillator drive float
 			go_to_sleep();
 		}
-
-
-		if (trigger_a_save==1)
-		{
-
-			if (atoi(_Optional_Debug)&(1<<3)) uart_puts(uart0, "saving but not sleeping\r\n");
-			sleep_ms(10);
-			write_NVRAM();
-			sleep_ms(100);	
-			if (atoi(_Optional_Debug)&(1<<3)) uart_puts(uart0, "done saving, should continue\r\n");
-			sleep_ms(100);	
-			trigger_a_save=0;
-		}
-
-
 
 }
 }
@@ -680,6 +656,7 @@ show_values();          /* shows current VALUES  AND list of Valid Commands */
 			case 10:  break;
 			default: printf(CLEAR_SCREEN); printf("\nYou pressed: %c - (0x%02x), INVALID choice!! ",c,c);sleep_ms(1000);break;		
 		}
+		sleep_code=10;xmit_starts=0;xmit_ends=0;
 		check_data_validity_and_set_defaults();
 		show_values();
 	}
@@ -718,8 +695,9 @@ strncpy(_Optional_Debug, flash_target_contents+28, 3);
 //strncpy( xmit_ends, flash_target_contents+33, 2);
 memcpy(&xmit_starts, flash_target_contents + 31, 2);
 memcpy(&xmit_ends, flash_target_contents + 33, 2);
+memcpy(&sleep_code, flash_target_contents + 35, 2);
 
-
+//sleep_code
 
 }
 /////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -752,6 +730,7 @@ void write_NVRAM(void)
 	//strncpy(data_chunk+33,xmit_ends, 2);
 	memcpy(data_chunk + 31, &xmit_starts, 2);
 	memcpy(data_chunk + 33, &xmit_ends, 2);
+	memcpy(data_chunk + 35, &sleep_code, 2);
 
 
 	uint32_t ints = save_and_disable_interrupts();

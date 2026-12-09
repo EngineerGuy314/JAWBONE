@@ -61,14 +61,16 @@ extern int32_t seconds_for_lock_previous;
 extern int gps_state;
 extern uint16_t xmit_starts; //keeps track of starts/stops in battery mode
 extern uint16_t xmit_ends;
-extern int night_mode;
+extern uint16_t sleep_code;
 extern int trigger_a_save;
 extern int trigger_sleep;
-extern float deg_f;
 extern char _battery_mode[2];
 static uint32_t last_time = 0;
 static uint32_t now;
 extern char _Optional_Debug[4];
+extern float voltage_global;
+extern float temp_global;
+
 
 static void sleep_callback(void) {
     printf("RTC woke us up\n");
@@ -203,6 +205,7 @@ int WSPRbeaconTxScheduler(WSPRbeaconContext *pctx, int verbose)   // called ever
     const uint32_t is_GPS_active = pctx->_pTX->_p_oscillator->_pGPStime->_time_data._u8_is_solution_active;  //on if valid 3d fix
 	pctx->_txSched.minutes_since_boot=floor((to_ms_since_boot(get_absolute_time()) / (uint32_t)60000) );     //used for DEXT
 	
+//***************************************	
 	if (SEQ==10)
 	{
 		gpio_put(VFO_ENABLE_PIN,1);sleep_ms(2);gpio_put(GPS_ENABLE_PIN,0); //VFO off, GPS ON										
@@ -211,7 +214,7 @@ int WSPRbeaconTxScheduler(WSPRbeaconContext *pctx, int verbose)   // called ever
 		SEQ=20;
 																		if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<2))	printf("enabling GPS\n");
 	}
-
+//***************************************
 	if (SEQ==20)  //check for GPS comms
 	{
 		pctx->_txSched.led_mode = 0;  //no GPS serial Comms
@@ -223,19 +226,19 @@ int WSPRbeaconTxScheduler(WSPRbeaconContext *pctx, int verbose)   // called ever
 			}
 	}
 
-
-	if (SEQ==30)    //if 1st xmit of day, wait here for GPS lock
+//***************************************
+	if (SEQ==30)    // wait here for GPS lock
 	{
 		pctx->_txSched.led_mode = 1;
-		if (first_broadcast_of_the_day==0)
-			SEQ=40;
+
 		if (is_GPS_active==1)
-			SEQ = 35;
+			SEQ = 33;
 		else if (gps_state==1) gps_state=2;  //if GPS lock had been received, but lost before time to xmit, sets "gps flakey" flag (gps_state=2)
 	}
 
+//***************************************
 
-	if (SEQ==35)   //got GPS lock (1st xmit of day only), check if time for slot xmit
+	if (SEQ==33)   //have GPS lock 
 	{
 		pctx->_txSched.led_mode = 2;
 
@@ -244,48 +247,50 @@ int WSPRbeaconTxScheduler(WSPRbeaconContext *pctx, int verbose)   // called ever
 			gps_state=1;
 			seconds_for_lock_previous=0; //since this is first lock of the day, no previous exists
 			pctx->_txSched.seconds_for_lock=absolute_time_diff_us(start_time_of_GPS_search, get_absolute_time())/1000000.0;		
-												if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<3))
+												if (atoi(_Optional_Debug)&(1<<3))
 												{char buffer[264];
 													sprintf(buffer, "FIRST GPS lock since boot aqui\r\n");
 													uart_puts(uart0, buffer);
 												}
-
-        	if ((_battery_mode[0]=='1') &&(night_mode==1))	  
-			{				gpio_put(GPS_ENABLE_PIN,1);
-							//calc how much time till next xmit and go to a new state to wait for that
-							current_minute = pctx->_pTX->_p_oscillator->_pGPStime->_time_data._u8_last_digit_minutes - '0';  //convert from char to int
-							current_second = pctx->_pTX->_p_oscillator->_pGPStime->_time_data._seconds;
-							secs_till_next_xmit= 60*(  (10+startt_minute-current_minute)%10 ) -current_second;
-							if (secs_till_next_xmit<0) secs_till_next_xmit+=(600);
-										if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<3))
-												{char buffer[264];
-													sprintf(buffer, "BATTERY MODE KILLED GPS after lock\r\n current min: %d current sec: %d secs till next XMIT: %d \r\n",current_minute,current_second,secs_till_next_xmit);
-													uart_puts(uart0, buffer);
-												}
-							
-							last_time=to_ms_since_boot(get_absolute_time());
-							
-							gps_state=99;
-			}  
-
 		}
 		
 		current_minute = pctx->_pTX->_p_oscillator->_pGPStime->_time_data._u8_last_digit_minutes - '0';  //convert from char to int
 		current_second = pctx->_pTX->_p_oscillator->_pGPStime->_time_data._seconds;
+		altitude_snapshot=pctx->_pTX->_p_oscillator->_pGPStime->_altitude;     //save the value for later when used in 2nd packet
 
-		if((schedule[current_minute]==1)&&(current_second==0))
-			{
-				pctx->_txSched.led_mode = 3;
-				first_broadcast_of_the_day=0;
-				altitude_snapshot=pctx->_pTX->_p_oscillator->_pGPStime->_altitude;     //save the value for later when used in 2nd packet
-				SEQ=60;
-			}
-			else SEQ=30;
+		if ((_battery_mode[0]=='1')&&((sleep_code==13)||(sleep_code==13)  ))
+			SEQ=35;
+		else
+			SEQ=50;
 	
-	if ((gps_state==99) && (_battery_mode[0]=='1')) SEQ=59;
 	}
 
 
+//***************************************
+
+if (SEQ==35)  //battery mode is on, and after last xmit we were too cold or volts too low
+{ 
+ 
+	gpio_put(GPS_ENABLE_PIN,1); //kill GPS to save power
+	
+	//calc how much time till next xmit and go to a new state to wait for that
+	current_minute = pctx->_pTX->_p_oscillator->_pGPStime->_time_data._u8_last_digit_minutes - '0';  //convert from char to int
+	current_second = pctx->_pTX->_p_oscillator->_pGPStime->_time_data._seconds;
+	secs_till_next_xmit= 60*(  (10+startt_minute-current_minute)%10 ) -current_second;
+	if (secs_till_next_xmit<0) secs_till_next_xmit+=(600);
+				if (atoi(_Optional_Debug)&(1<<3))
+						{char buffer[264];
+							sprintf(buffer, "BATTERY MODE KILLED GPS after lock\r\n current min: %d current sec: %d secs till next XMIT: %d sleep code was %d\r\n",current_minute,current_second,secs_till_next_xmit,sleep_code);
+							uart_puts(uart0, buffer);
+						}
+	
+	last_time=to_ms_since_boot(get_absolute_time());
+	
+	SEQ=59;
+			  
+}
+//*********************************
+/*
 	if (SEQ==40)    //check for GPS valid
 	{
 		if (is_GPS_active==1)
@@ -297,7 +302,7 @@ int WSPRbeaconTxScheduler(WSPRbeaconContext *pctx, int verbose)   // called ever
 						gps_state=1; 
 						seconds_for_lock_previous=pctx->_txSched.seconds_for_lock;
 						pctx->_txSched.seconds_for_lock=absolute_time_diff_us(start_time_of_GPS_search, get_absolute_time())/1000000.0;
-												if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<3))
+												if (atoi(_Optional_Debug)&(1<<3))
 												{char buffer[264];
 													sprintf(buffer, "GPS lock aqui\r\n");
 													uart_puts(uart0, buffer);
@@ -312,26 +317,29 @@ int WSPRbeaconTxScheduler(WSPRbeaconContext *pctx, int verbose)   // called ever
 			if (gps_state==1) gps_state=2; //if GPS lock had been received, but lost before time to xmit, sets "gps flakey" flag (gps_state=2)
 			SEQ = 40;  //redundnat, just means stay in this state
 		}
-	}
+	} */
+//***********************
 
-	if (SEQ==50)  //if we here, gps is locked. If time for slot go to 60, otherwise jump back to 40 to keep checking for gps loss
+	if (SEQ==50)  //Time for Slot?   If time for slot go to 60, otherwise jump back to 30 to keep checking for gps loss
 	{
 		current_minute = pctx->_pTX->_p_oscillator->_pGPStime->_time_data._u8_last_digit_minutes - '0';  //convert from char to int
 		current_second = pctx->_pTX->_p_oscillator->_pGPStime->_time_data._seconds;
-		//if((schedule[current_minute]>0)&&(current_second==0))
-		  if((schedule[current_minute]==1)&&(current_second==0)) //changed so won't start xmitting until the beginning of slot 1 (in case it took more than 120 secs for lock)
+		altitude_snapshot=pctx->_pTX->_p_oscillator->_pGPStime->_altitude;     //save the value for later when used in 2nd packet
+		
+	  if((schedule[current_minute]==1)&&(current_second==0)) //changed so won't start xmitting until the beginning of slot 1 (in case it took more than 120 secs for lock)
 		{
 			SEQ=60;
 		}
-		else SEQ=40;  //jump back to check if GPS got lost			
+		else SEQ=30;  //jump back to check if GPS got lost			
 	}
-
+//****************
 	if (SEQ==59)  //special state to wait if its nightime (in battery mode) and we shut off gps after a quick aquisition
 	{
 		
 		gpio_put(VFO_ENABLE_PIN,1);
 		gpio_put(GPS_ENABLE_PIN,1);
-		 now = to_ms_since_boot(get_absolute_time());
+		now = to_ms_since_boot(get_absolute_time());
+
 		 if ((uint32_t)(now - last_time) >= (1000*secs_till_next_xmit))
 		 {
 						if (atoi(_Optional_Debug)&(1<<3))
@@ -341,17 +349,19 @@ int WSPRbeaconTxScheduler(WSPRbeaconContext *pctx, int verbose)   // called ever
 							}
 
 			current_minute=startt_minute;
+			xmit_starts++;
 			SEQ=60;
 		 }
 	}
 
+//****************
 
 	if (SEQ==60) //GPS Off, VFO ON. also convert last known good positions to characters
 	{
-
     char ten_char_grid[10];
+	pctx->_txSched.led_mode = 3; //TRansmittion in progress
 
-		//the next line extracts 10 grid chars from actuall gps positions
+		//the next line extracts 10 grid chars from actuall gps positions. hopefully those vars retained value if GPS was shutoff during battery mode
 	snprintf(ten_char_grid,11,get_mh((1e-7 * (double)pctx->_pTX->_p_oscillator->_pGPStime->_time_data._i64_lat_100k), (1e-7 * (double)pctx->_pTX->_p_oscillator->_pGPStime->_time_data._i64_lon_100k), 10));
 
 	snprintf(pctx->_pu8_locator,7,ten_char_grid, 6);
@@ -370,21 +380,20 @@ int WSPRbeaconTxScheduler(WSPRbeaconContext *pctx, int verbose)   // called ever
 	pctx->grid9=grid9;
 	pctx->grid10=grid10;
 
-		altitude_snapshot=pctx->_pTX->_p_oscillator->_pGPStime->_altitude;     //save the value for later when used in 2nd packet
-		pctx->_txSched.voltage_at_idle=pctx->_txSched.voltage; //save idle voltage
-		start_time= get_absolute_time();  //record start time since GPS will now be off and no more time information
-		gpio_put(GPS_ENABLE_PIN,1); sleep_ms(2);gpio_put(VFO_ENABLE_PIN,0);sleep_ms(2); //VFO ON, GPS off
-		pctx->_txSched.led_mode = 3; //TRansmittion in progress
-		SEQ=70;
-		xmit_count++;
-				if (atoi(_Optional_Debug)&(1<<3))  {uart_puts(uart0, "60 sent it to 70\r\n");sleep_ms(10);}
+	altitude_snapshot=pctx->_pTX->_p_oscillator->_pGPStime->_altitude;     //save the value for later when used in 2nd packet
+	start_time= get_absolute_time();  //record start time since GPS will now be off and no more time information
+	gpio_put(GPS_ENABLE_PIN,1); sleep_ms(2);gpio_put(VFO_ENABLE_PIN,0);sleep_ms(2); //VFO ON, GPS off
+	SEQ=70;
+	xmit_count++;
+												if (atoi(_Optional_Debug)&(1<<3))  {uart_puts(uart0, "60 sent it to 70\r\n");sleep_ms(10);}
 	}
+//****************
 
 	if (SEQ==70) //create and send packet
 	{
 																		if (((pctx->_txSched.verbosity>=3)||(pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<2)))) printf("\nStarting TX. current minute: %i Schedule Value (packet type): %i\n",current_minute,schedule[current_minute]);
 	
-											if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<3))
+											if (atoi(_Optional_Debug)&(1<<3))
 												{char buffer[264];
 													sprintf(buffer, "about tosend packet num: %d\r\n",schedule[current_minute]);
 													uart_puts(uart0, buffer);
@@ -399,7 +408,7 @@ int WSPRbeaconTxScheduler(WSPRbeaconContext *pctx, int verbose)   // called ever
 																		if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<2))	printf("stating pak, current minute (after increment) is %d ",current_minute);
 																		if (atoi(_Optional_Debug)&(1<<3))  {uart_puts(uart0, "70 sent it to 80\r\n");sleep_ms(10);}
 	}
-
+//****************
 	if (SEQ==80)       //wait for end of this packet being transmitted
 	{
 
@@ -411,7 +420,7 @@ int WSPRbeaconTxScheduler(WSPRbeaconContext *pctx, int verbose)   // called ever
 		}
 	}
 
-
+//****************
 	if (SEQ==90)   //check if this next slot has a packet
 	{
 		
@@ -419,60 +428,90 @@ int WSPRbeaconTxScheduler(WSPRbeaconContext *pctx, int verbose)   // called ever
 			{
 				//start_time = get_absolute_time();     //reset "start_time" so we know when this packet ends
 				start_time = delayed_by_us(start_time, 120000000LL); //reset "start_time" so we know when this packet ends
-				SEQ=70;
-				
-
-				if (night_mode==1)                  //if night mode dont bother with xteneded telen
-					if(schedule[current_minute]>2)
-					{
-						if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<3)) uart_puts(uart0, "night mode so gonna skip this TELEN\r\n"); sleep_ms(10);
-						xmit_ends++;
-						trigger_a_save=1;
-						trigger_sleep=1;
-					}
-
-								if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<2))printf("going to do aother pak immediately\n");
-								if (atoi(_Optional_Debug)&(1<<3))  {uart_puts(uart0, "90 going to do aother pak\r\n");sleep_ms(10);}
+				SEQ=95;
 			}	
 		else
-		{
-				pctx->_txSched.voltage_at_xmit=pctx->_txSched.voltage; //done xmitting so save voltage during xmit
-				SEQ=10;   //turn GPS back on
-																				if (atoi(_Optional_Debug)&(1<<3))  {uart_puts(uart0, "90 decides no next pak\r\n");sleep_ms(10);}
-
-																				if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<2))printf("no pak next, turning GPS back on. time since initial GPS lock: %.1f secs\n",absolute_time_diff_us(start_time_of_GPS_search, get_absolute_time())/1000000.0);			
-				if (night_mode==1)
-				{
-												if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<3))
-													{char buffer[264];
-														sprintf(buffer, "finned X a nigyht XMIT A, boutt sleep xmit starts: %d xmit ENDS: %d deg F: %.1f\r\n",xmit_starts,xmit_ends,deg_f);
-														uart_puts(uart0, buffer);
-													}
-					xmit_ends++;
-					trigger_a_save=1;
-					trigger_sleep=1;
-					
-				}
-				else
-				{
-					if (deg_f<LOW_CUTOFF_TEMP_FOR_SLEEP) //we are transition from day mode to night mode
-					{
-					if (pctx->_pTX->_p_oscillator->_pGPStime->Optional_Debug&(1<<3))
-						{char buffer[264];
-							sprintf(buffer, "finned Y a DAYTIME xmit B, but its gotten cold, gonna sleep  starts %d xmit ENDS: %d degreesF: %.1f\r\n",xmit_starts,xmit_ends,deg_f);
-							uart_puts(uart0, buffer);
-						}
-					xmit_starts=0;
-					xmit_ends=0; 
-					trigger_a_save=1;
-
-					
-					}
-				
-				}
+		{          //no pak scheduled
+				SEQ=99;
 		}
-
 	}
+//****************
+	if (SEQ==95)
+	{
+							//IF in battery mode, and next slot is TELEN (meaning we just finished regular) AND sleep_code was set by cold or low volts previously
+		if ((schedule[current_minute]>2)&&(_battery_mode[0]=='1')&&((sleep_code==13)||(sleep_code==13))) 
+		{
+			xmit_ends++;    
+			SEQ=99;
+									if (atoi(_Optional_Debug)&(1<<3)) uart_puts(uart0, "95 sending to 99\r\n");
+		}
+		
+		else
+		{
+			SEQ=70;
+								if (atoi(_Optional_Debug)&(1<<3)) uart_puts(uart0, "95 sending to 70\r\n");
+		}
+			
+
+
+	}		
+//****************
+	if (SEQ==99)
+	{
+		
+		if (_battery_mode[0]=='0')
+			SEQ=10;
+		else
+		{
+		  
+		  //by default, if next two iffs are false
+		  sleep_code=10;
+		  trigger_a_save=1;  //in battery mode, ALWAYS trigger a NVRAM save
+		  SEQ=10;
+		  
+		  
+		  
+									if (atoi(_Optional_Debug)&(1<<3))
+											{char buffer[264];
+												sprintf(buffer, "temp %.1f  volts %.1f\r\n",temp_global,voltage_global);
+												uart_puts(uart0, buffer);
+											}
+		  
+		  
+		  if (temp_global<LOW_TEMP_CUTOFF_FOR_SLEEP)
+		  {
+			trigger_sleep=1;
+			trigger_a_save=1;
+			sleep_code=13;
+			SEQ=0;
+										if (atoi(_Optional_Debug)&(1<<3))
+											{char buffer[264];
+												sprintf(buffer, "LOW TEMP DETECTED! gonna sleep (and save) temp %.1f  limit: %.1f\r\n",temp_global,LOW_TEMP_CUTOFF_FOR_SLEEP);
+												uart_puts(uart0, buffer);
+											}
+		  }
+
+		  if (voltage_global<LOW_VOLTAGE_CUTOFF_FOR_SLEEP)
+		  {
+			trigger_sleep=1;
+			trigger_a_save=1;
+			sleep_code=17;
+			SEQ=0;
+										if (atoi(_Optional_Debug)&(1<<3))
+											{char buffer[264];
+												sprintf(buffer, "LOW TEMP DETECTED! gonna sleep (and save) volts %.1f  volt limit: %.1f\r\n",voltage_global,LOW_VOLTAGE_CUTOFF_FOR_SLEEP);
+												uart_puts(uart0, buffer);
+											}
+		  }
+		
+		
+		}
+	}		
+		
+		
+		
+		
+		
 		
    return 0;
 }
@@ -484,16 +523,27 @@ int WSPRbeaconCreatePacket(WSPRbeaconContext *pctx,int packet_type)  //1-6.  1: 
    {
 	first_broadcast_of_the_day=0;
 
-	pctx->_u8_txpower =13;     					          //hardcoded at 13dbM when doing u4b MSG 1
-	if (gps_state==2) pctx->_u8_txpower =10;              //send a different power level if gps flaked in and out
-	if (gps_state==99) pctx->_u8_txpower =17;              //17 indicates a night xmission
 
-				             if (pctx->_txSched.verbosity>=3){ printf("creating U4B packet 1\n");printf("location for Xmit: %s%c%c%c%c%c%c lat/lon: %lld %lld\n", _4_char_version_of_locator,grid5,grid6,grid7,grid8,grid9,grid10,pctx->_pTX->_p_oscillator->_pGPStime->_time_data._i64_lat_100k,pctx->_pTX->_p_oscillator->_pGPStime->_time_data._i64_lon_100k);}				
+	if ((_battery_mode[0]=='1')&&(sleep_code!=10))
+	{
+		pctx->_u8_txpower=sleep_code;     //13 if sleep was from cold, 17 if from low volts
+	}
+	
+	else
+	{
+		if (gps_state=1) 
+			pctx->_u8_txpower=10;
+		else
+			pctx->_u8_txpower=20;  //20 indicates reception was flaky
+			
+	}
+
+																		if (pctx->_txSched.verbosity>=3){ printf("creating U4B packet 1\n");printf("location for Xmit: %s%c%c%c%c%c%c lat/lon: %lld %lld\n", _4_char_version_of_locator,grid5,grid6,grid7,grid8,grid9,grid10,pctx->_pTX->_p_oscillator->_pGPStime->_time_data._i64_lat_100k,pctx->_pTX->_p_oscillator->_pGPStime->_time_data._i64_lon_100k);}				
 	wspr_encode(pctx->_pu8_callsign, _4_char_version_of_locator, pctx->_u8_txpower, pctx->_pu8_outbuf, pctx->_txSched.verbosity);   // look in utility.c for wspr_encode
    }
  if (packet_type==2)   // special encoding for 2nd packet of U4B protocol aka "standard" telemetry
    {
-	if (pctx->_txSched.verbosity>=3) printf("creating U4B packet 2 \n");
+												if (pctx->_txSched.verbosity>=3) printf("creating U4B packet 2 \n");
 	char CallsignU4B[7]; 
 	char Grid_U4B[7]; 
 	uint8_t  power_U4B;

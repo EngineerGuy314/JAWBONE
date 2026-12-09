@@ -1,3 +1,6 @@
+OBSOLETE!
+
+
 stateDiagram-v2
     [*] --> SEQ10 : Start / Initial
 
