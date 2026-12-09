@@ -85,7 +85,7 @@ const uint32_t freqs[14] =   							//A:LF,B:MF,C:160,D:80,E:60,F:40,G:30,H:20,I
 int main()
 {
    stdio_init_all();
-	
+	uint32_t reason = watchdog_hw->reason;
 	StampPrintf("\n");DoLogPrint(); srand((unsigned int)time(NULL));// needed asap to wake up the USB stdio port (because StampPrintf includes stdio_init_all();). why though?
 	const float conversionFactor = 3.3f / (1 << 12);          //used for  temperature reading
 	for (int i=0;i < 5;i++) {printf("*");sleep_ms(100);}			
@@ -104,6 +104,11 @@ int main()
 			sleep_ms(100);
 			//if (atoi(_Optional_Debug)&(1<<3))  uart_puts(uart0, "    \r\n");  //GPio12 debugging output
 		}
+			if (atoi(_Optional_Debug)&(1<<3))
+				{char buffer[264];
+				sprintf(buffer, "boot reason %d\r\n", reason);
+				uart_puts(uart0, buffer);sleep_ms(10);
+				}
 
 	gpio_init(LED_PIN);	gpio_set_dir(LED_PIN, GPIO_OUT); //initialize LED output
 	for (int i=0;i < 40;i++)     //do some blinky on startup, allows time for power supply to stabilize before GPS unit enabled, give user chance to interrupt boot
@@ -204,7 +209,7 @@ int main()
 	
 	
 	
-	onewire_read();
+		onewire_read();
 		I2C_read();
  
 		WSPRbeaconTxScheduler(pWB, YES);   
@@ -252,8 +257,7 @@ int main()
 									if (pWB->_txSched.verbosity>=1) StampPrintf("Temp: %0.1f  Volts: %0.1f  Altitude: %0.0f  Satellite count: %d\n", tempU,volts,RfGen._pGPStime->_altitude ,RfGen._pGPStime->_time_data.sat_count);		
 									}
 		
-		handle_LED(pWB->_txSched.led_mode); 
-		sleep_ms(50); 
+		
 		//if (atoi(_Optional_Debug)&(1<<3))  uart_puts(uart0, ".");  //GPio12 debugging output
 		DoLogPrint(); 	
 		if (trigger_a_save==1)
@@ -277,7 +281,9 @@ int main()
 			go_to_sleep();
 		}
 
-}
+		handle_LED(pWB->_txSched.led_mode); 
+		sleep_ms(50); 
+	}
 }
 ///////////////////////////////////
 static void sleep_callback(void) {
@@ -709,7 +715,6 @@ memcpy(&sleep_code, flash_target_contents + 35, 2);
 void write_NVRAM(void)
 {
     uint8_t data_chunk[FLASH_PAGE_SIZE];  //256 bytes
-
 	strncpy(data_chunk,_callsign, 6);
 	strncpy(data_chunk+6,_id13,  2);
 	strncpy(data_chunk+8,_start_minute, 1);
@@ -1252,7 +1257,7 @@ void go_to_sleep(void)
 
 
     // 50 minutes until wakeup
-    alarm_time.tm_min += 2; //wuz
+    alarm_time.tm_min += 1; //wuz
 
     // Initialize AON timer / RP2040 RTC
     if (!aon_timer_start_calendar(&current_time))

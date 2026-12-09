@@ -258,7 +258,7 @@ int WSPRbeaconTxScheduler(WSPRbeaconContext *pctx, int verbose)   // called ever
 		current_second = pctx->_pTX->_p_oscillator->_pGPStime->_time_data._seconds;
 		altitude_snapshot=pctx->_pTX->_p_oscillator->_pGPStime->_altitude;     //save the value for later when used in 2nd packet
 
-		if ((_battery_mode[0]=='1')&&((sleep_code==13)||(sleep_code==13)  ))
+		if ((_battery_mode[0]=='1')&&(sleep_code!=10))
 			SEQ=35;
 		else
 			SEQ=50;
@@ -439,7 +439,7 @@ if (SEQ==35)  //battery mode is on, and after last xmit we were too cold or volt
 	if (SEQ==95)
 	{
 							//IF in battery mode, and next slot is TELEN (meaning we just finished regular) AND sleep_code was set by cold or low volts previously
-		if ((schedule[current_minute]>2)&&(_battery_mode[0]=='1')&&((sleep_code==13)||(sleep_code==13))) 
+		if ((schedule[current_minute]>2)&&(_battery_mode[0]=='1')&&(sleep_code!=10)) 
 		{
 			xmit_ends++;    
 			SEQ=99;
@@ -458,7 +458,8 @@ if (SEQ==35)  //battery mode is on, and after last xmit we were too cold or volt
 //****************
 	if (SEQ==99)
 	{
-		
+		gpio_put(VFO_ENABLE_PIN,1);  sleep_ms(10); //shut off VFO asap
+
 		if (_battery_mode[0]=='0')
 			SEQ=10;
 		else
@@ -499,11 +500,15 @@ if (SEQ==35)  //battery mode is on, and after last xmit we were too cold or volt
 			SEQ=0;
 										if (atoi(_Optional_Debug)&(1<<3))
 											{char buffer[264];
-												sprintf(buffer, "LOW TEMP DETECTED! gonna sleep (and save) volts %.1f  volt limit: %.1f\r\n",voltage_global,LOW_VOLTAGE_CUTOFF_FOR_SLEEP);
+												sprintf(buffer, "LOW VOLTAGE DETECTED! gonna sleep (and save) volts %.1f  volt limit: %.1f\r\n",voltage_global,LOW_VOLTAGE_CUTOFF_FOR_SLEEP);
 												uart_puts(uart0, buffer);
 											}
 		  }
 		
+		
+		
+		if ((temp_global<LOW_TEMP_CUTOFF_FOR_SLEEP)&&(voltage_global<LOW_VOLTAGE_CUTOFF_FOR_SLEEP))
+		sleep_code=23;
 		
 		}
 	}		
