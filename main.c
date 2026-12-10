@@ -1257,7 +1257,7 @@ void go_to_sleep(void)
 
 
     // 50 minutes until wakeup
-    alarm_time.tm_min += 1; //wuz
+    alarm_time.tm_min += 49; //
 
     // Initialize AON timer / RP2040 RTC
     if (!aon_timer_start_calendar(&current_time))
