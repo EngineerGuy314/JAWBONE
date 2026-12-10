@@ -111,16 +111,43 @@ bool get_8th_field_as_float(const char *line, double *out_val) {
     return false;  // fewer than 8 fields
 }
 //***************************************************************************
+/// Checks the "*hh" checksum of the NMEA sentence that starts at s (at its '$').
+/// True only if the checksum is present and matches. Stops at a second '$', so a
+/// sentence whose line ending was lost does not pass.
+static bool nmea_checksum_valid(const char *s)
+{
+    if (s == NULL || *s != '$') return false;
+    uint8_t sum = 0;
+    const char *p = s + 1;
+    while (*p != '\0' && *p != '*' && *p != '$' && *p != '\r' && *p != '\n')
+        sum ^= (uint8_t)*p++;
+    if (*p != '*') return false;
+    int value = 0;
+    for (int i = 1; i <= 2; i++)
+    {
+        char c = p[i];
+        value <<= 4;
+        if (c >= '0' && c <= '9') value |= c - '0';
+        else if (c >= 'A' && c <= 'F') value |= c - 'A' + 10;
+        else if (c >= 'a' && c <= 'f') value |= c - 'a' + 10;
+        else return false;
+    }
+    return sum == (uint8_t)value;
+}
+//***************************************************************************
 int parse_GPS_data(GPStimeContext *pg)
 {                                               //"$GxRMC has time, locations, altitude and sat count! unlike $xxGGA it does NOT have date, but so what
     uint8_t *prmc = (uint8_t *)strnstr((char *)pg->_pbytebuff, "$GNGGA,", sizeof(pg->_pbytebuff));
     uint8_t *gnrmc = (uint8_t *)strnstr((char *)pg->_pbytebuff, "$GNRMC,", sizeof(pg->_pbytebuff));
+    int checksum_error = 0;
+    if (gnrmc && !nmea_checksum_valid((const char *)gnrmc)) { gnrmc = NULL; checksum_error = 1; }  //damaged sentence: use nothing from it
+    if (prmc && !nmea_checksum_valid((const char *)prmc)) { prmc = NULL; checksum_error = 1; }
     
 	if(gnrmc)
     {
 			double speed; // = (float) strtod( (const char *)prmc + u8ixcollector[5],NULL);  //fyi this is a much cleaner way to extract value. quits parsing at comma automatically			
-			get_8th_field_as_float(gnrmc, &speed);
-			pg->_time_data.knots = speed/2;
+			if (get_8th_field_as_float(gnrmc, &speed))   //the speed field is empty without a fix: keep the last value
+				pg->_time_data.knots = speed/2;
 	}
 	
 	if(prmc)
@@ -196,7 +223,7 @@ int parse_GPS_data(GPStimeContext *pg)
 		}
     }
 
-    return 0;
+    return checksum_error ? -1 : 0;
 }
 
 
